@@ -57,5 +57,17 @@ contextBridge.exposeInMainWorld("widgetBridge", {
   },
   closeApp: () => {
     ipcRenderer.send("widget:close");
+  },
+  getMode: (): Promise<"radiologia" | "geral"> => {
+    return ipcRenderer.invoke("widget:get-mode");
+  },
+  setMode: (mode: "radiologia" | "geral"): Promise<void> => {
+    return ipcRenderer.invoke("widget:set-mode", mode) as Promise<void>;
+  },
+  getWidgetOpacity: (): Promise<number> => {
+    return ipcRenderer.invoke("widget:get-opacity");
+  },
+  setWidgetOpacity: (value: number): Promise<void> => {
+    return ipcRenderer.invoke("widget:set-opacity", value) as Promise<void>;
   }
 });

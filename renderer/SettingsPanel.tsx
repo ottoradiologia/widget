@@ -16,10 +16,14 @@ type SettingsPanelProps = {
   onDeviceChange: (deviceId: string) => void;
   soundEnabled: boolean;
   onSoundToggle: (enabled: boolean) => void;
+  mode: "radiologia" | "geral";
+  onModeChange: (mode: "radiologia" | "geral") => void;
+  widgetOpacity: number;
+  onOpacityChange: (value: number) => void;
   onClose: () => void;
 };
 
-export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, onSoundToggle, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, onSoundToggle, mode, onModeChange, widgetOpacity, onOpacityChange, onClose }: SettingsPanelProps) {
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [hotkeyOptions, setHotkeyOptions] = useState<HotkeyOption[]>([]);
   const [activeHotkey, setActiveHotkey] = useState("");
@@ -95,6 +99,18 @@ export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, 
       </div>
 
       <div className="settings-row">
+        <label className="settings-label">Modo de operacao</label>
+        <select
+          className="settings-select"
+          value={mode}
+          onChange={(e) => onModeChange(e.target.value as "radiologia" | "geral")}
+        >
+          <option value="radiologia">Radiologico</option>
+          <option value="geral">Geral (pontuacao automatica)</option>
+        </select>
+      </div>
+
+      <div className="settings-row">
         <label className="settings-label">Microfone</label>
         <select
           className="settings-select"
@@ -121,6 +137,21 @@ export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, 
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="settings-row">
+        <label className="settings-label">
+          Opacidade do widget <span style={{ color: "#aaa", float: "right" }}>{Math.round(widgetOpacity * 100)}%</span>
+        </label>
+        <input
+          type="range"
+          min="0.3"
+          max="1"
+          step="0.05"
+          value={widgetOpacity}
+          onChange={(e) => onOpacityChange(parseFloat(e.target.value))}
+          style={{ width: "100%" }}
+        />
       </div>
 
       <div className="settings-row">

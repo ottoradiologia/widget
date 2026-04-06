@@ -19,11 +19,14 @@ export function WidgetApp() {
   const [audioDeviceId, setAudioDeviceId] = useState("");
   const [showSettings, setShowSettings] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [mode, setMode] = useState<"radiologia" | "geral">("radiologia");
+  const [widgetOpacity, setWidgetOpacity] = useState(0.78);
   const snapshotRef = useRef<RadiologyTranscriptSnapshot | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const recordingRef = useRef<ReturnType<typeof useRadiologyRecording> | null>(null);
   const baselineTextRef = useRef("");
   const soundEnabledRef = useRef(true);
+  const modeRef = useRef<"radiologia" | "geral">("radiologia");
 
   // Play beep sound (high pitch = start, low pitch = stop)
   const playBeep = useCallback((type: "start" | "stop") => {
@@ -46,7 +49,19 @@ export function WidgetApp() {
       setSoundEnabled(enabled);
       soundEnabledRef.current = enabled;
     });
+    window.widgetBridge.getMode().then((m) => {
+      setMode(m);
+      modeRef.current = m;
+    });
+    window.widgetBridge.getWidgetOpacity().then((v) => {
+      setWidgetOpacity(v);
+    });
   }, []);
+
+  // Apply opacity as CSS variable
+  useEffect(() => {
+    document.documentElement.style.setProperty("--widget-opacity", String(widgetOpacity));
+  }, [widgetOpacity]);
 
   const handleSnapshot = useCallback((s: RadiologyTranscriptSnapshot) => {
     snapshotRef.current = s;
@@ -71,7 +86,8 @@ export function WidgetApp() {
   const recording = useRadiologyRecording({
     onSnapshot: handleSnapshot,
     onError: (msg) => console.error("STT:", msg),
-    source: micSource
+    source: micSource,
+    mode
   });
 
   recordingRef.current = recording;
@@ -123,7 +139,7 @@ export function WidgetApp() {
     const fullRaw = snapshotRef.current?.finalTextRaw ?? "";
     const baseline = baselineTextRef.current;
     const newRaw = fullRaw.startsWith(baseline) ? fullRaw.slice(baseline.length).trim() : fullRaw;
-    const text = finalizeMedicalDictationPtBr(newRaw);
+    const text = modeRef.current === "geral" ? newRaw : finalizeMedicalDictationPtBr(newRaw);
     if (text) {
       window.widgetBridge.copyText(text);
       setCopied(true);
@@ -144,6 +160,23 @@ export function WidgetApp() {
     setSoundEnabled(enabled);
     soundEnabledRef.current = enabled;
     window.widgetBridge.setSoundEnabled(enabled);
+  }, []);
+
+  // Opacity change from settings
+  const handleOpacityChange = useCallback((value: number) => {
+    setWidgetOpacity(value);
+    window.widgetBridge.setWidgetOpacity(value);
+  }, []);
+
+  // Mode change from settings
+  const handleModeChange = useCallback((nextMode: "radiologia" | "geral") => {
+    if (recordingRef.current?.state === "recording") {
+      recordingRef.current.stop();
+      setStartRequested(false);
+    }
+    setMode(nextMode);
+    modeRef.current = nextMode;
+    window.widgetBridge.setMode(nextMode);
   }, []);
 
   // Device change from settings
@@ -207,8 +240,8 @@ export function WidgetApp() {
             const newRaw = fullRaw.startsWith(baseline)
               ? fullRaw.slice(baseline.length).trim()
               : fullRaw;
-            // Normalize only the new portion
-            const newMedical = finalizeMedicalDictationPtBr(newRaw);
+            // Normalize only the new portion (skip in modo geral)
+            const newMedical = modeRef.current === "geral" ? newRaw : finalizeMedicalDictationPtBr(newRaw);
             bridge.sendFinalText(newMedical);
           } else {
             setTimeout(waitForFinal, 100);
@@ -222,7 +255,7 @@ export function WidgetApp() {
         const newRaw = fullRaw.startsWith(baseline)
           ? fullRaw.slice(baseline.length).trim()
           : fullRaw;
-        const newMedical = finalizeMedicalDictationPtBr(newRaw);
+        const newMedical = modeRef.current === "geral" ? newRaw : finalizeMedicalDictationPtBr(newRaw);
         bridge.sendFinalText(newMedical);
       }
     });
@@ -399,7 +432,7 @@ export function WidgetApp() {
           </svg>
         </button>
 
-        <button className="btn btn-close" onClick={() => window.widgetBridge.closeApp()} title="Fechar">
+        <button className="btn btn-close" onClick={() => window.widgetBridge.closeApp()} title="Minimizar">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
             <line x1="18" y1="6" x2="6" y2="18" />
             <line x1="6" y1="6" x2="18" y2="18" />
@@ -414,6 +447,10 @@ export function WidgetApp() {
           onDeviceChange={handleDeviceChange}
           soundEnabled={soundEnabled}
           onSoundToggle={handleSoundToggle}
+          mode={mode}
+          onModeChange={handleModeChange}
+          widgetOpacity={widgetOpacity}
+          onOpacityChange={handleOpacityChange}
           onClose={() => setShowSettings(false)}
         />
       )}

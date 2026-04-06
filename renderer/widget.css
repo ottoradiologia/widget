@@ -12,7 +12,7 @@ html, body {
 #root { height: 100%; width: 100%; }
 
 .widget {
-  background: rgba(14, 14, 24, 0.78);
+  background: rgba(14, 14, 24, var(--widget-opacity, 0.78));
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border-radius: 14px;

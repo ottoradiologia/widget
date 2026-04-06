@@ -1,7 +1,7 @@
 {
   "name": "radflow",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "author": "RADFLOW",
   "description": "RADFLOW - Push-to-talk STT para radiologia",
   "main": "out/main/index.js",

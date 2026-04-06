@@ -2,12 +2,16 @@ import { app } from "electron";
 import fs from "node:fs";
 import path from "node:path";
 
+export type RecordingMode = "radiologia" | "geral";
+
 interface Config {
   sonioxApiKey: string;
   selectedAudioDeviceId: string;
   autoLaunch: boolean;
   soundEnabled: boolean;
   hotkeyId: string;
+  mode: RecordingMode;
+  widgetOpacity: number;
 }
 
 const DEFAULTS: Config = {
@@ -15,7 +19,9 @@ const DEFAULTS: Config = {
   selectedAudioDeviceId: "",
   autoLaunch: false,
   soundEnabled: true,
-  hotkeyId: "ctrl+win"
+  hotkeyId: "ctrl+win",
+  mode: "radiologia",
+  widgetOpacity: 0.78
 };
 
 function getConfigPath(): string {
@@ -82,4 +88,24 @@ export function getHotkeyId(): string {
 
 export function saveHotkeyId(id: string): void {
   writeConfig({ hotkeyId: id });
+}
+
+export function getMode(): RecordingMode {
+  const m = readConfig().mode;
+  return m === "geral" ? "geral" : "radiologia";
+}
+
+export function saveMode(mode: RecordingMode): void {
+  writeConfig({ mode: mode === "geral" ? "geral" : "radiologia" });
+}
+
+export function getWidgetOpacity(): number {
+  const v = readConfig().widgetOpacity;
+  if (typeof v !== "number" || Number.isNaN(v)) return 0.78;
+  return Math.max(0.3, Math.min(1, v));
+}
+
+export function saveWidgetOpacity(value: number): void {
+  const clamped = Math.max(0.3, Math.min(1, Number(value) || 0.78));
+  writeConfig({ widgetOpacity: clamped });
 }

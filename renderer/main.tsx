@@ -25,6 +25,10 @@ declare global {
       getSoundEnabled: () => Promise<boolean>;
       setSoundEnabled: (enabled: boolean) => Promise<void>;
       closeApp: () => void;
+      getMode: () => Promise<"radiologia" | "geral">;
+      setMode: (mode: "radiologia" | "geral") => Promise<void>;
+      getWidgetOpacity: () => Promise<number>;
+      setWidgetOpacity: (value: number) => Promise<void>;
     };
   }
 }

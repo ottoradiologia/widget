@@ -1,14 +1,21 @@
-import { app, BrowserWindow, ipcMain, Tray, Menu, screen, nativeImage, clipboard } from "electron";
+import { app, BrowserWindow, ipcMain, Tray, Menu, screen, nativeImage, clipboard, dialog, shell } from "electron";
 import path from "node:path";
 import fs from "node:fs";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 import { startApiServer } from "./api-server";
 import { saveForegroundWindow, injectText, initWin32 } from "./text-injection";
-import { saveApiKey, getSelectedAudioDeviceId, saveSelectedAudioDeviceId, getAutoLaunch, saveAutoLaunch, getSoundEnabled, saveSoundEnabled, getHotkeyId, saveHotkeyId } from "./config";
+import { saveApiKey, getSelectedAudioDeviceId, saveSelectedAudioDeviceId, getAutoLaunch, saveAutoLaunch, getSoundEnabled, saveSoundEnabled, getHotkeyId, saveHotkeyId, getMode, saveMode, getWidgetOpacity, saveWidgetOpacity, type RecordingMode } from "./config";
+import { logger } from "./logger";
+
+// Catch unhandled errors so they end up in the log file
+process.on("uncaughtException", (err) => { logger.error("uncaughtException:", err); });
+process.on("unhandledRejection", (reason) => { logger.error("unhandledRejection:", reason as Error); });
 
 // ---- Single instance lock ----
 const gotTheLock = app.requestSingleInstanceLock();
 if (!gotTheLock) {
+  // Another instance is running — try to log it before quitting
+  try { logger.warn("Single-instance lock not acquired; quitting (another RADFLOW is running)"); } catch { /* logger may not be ready */ }
   app.quit();
 }
 
@@ -18,6 +25,7 @@ let apiPort = 18787;
 let isRecording = false;
 let lastToggleTime = 0;
 let keyboardHookStarted = false;
+let keyboardHookError: string | null = null;
 
 // Settings
 let alwaysOnTop = true;
@@ -240,6 +248,14 @@ function hotkeyAnyKeyReleased(hk: HotkeyDef): boolean {
 }
 
 function setupKeyboardHook(): void {
+  // Verify the native module is loadable BEFORE registering listeners.
+  // On some user machines (antivirus/permissions/corrupted .node) this can throw.
+  if (typeof uIOhook?.start !== "function") {
+    keyboardHookError = "uiohook-napi nao carregou (modulo nativo ausente)";
+    logger.error(keyboardHookError);
+    return;
+  }
+
   uIOhook.on("keydown", (e) => {
     pressedKeys.add(e.keycode);
 
@@ -247,9 +263,11 @@ function setupKeyboardHook(): void {
     if (!hotkeySatisfied(hk)) return;
 
     if (hk.mode === "toggle") {
+      logger.info(`Hotkey ${hk.id} (toggle) fired; isRecording=${isRecording}`);
       toggleRecording();
     } else if (hk.mode === "ptt") {
       if (!pttActive && !isRecording) {
+        logger.info(`Hotkey ${hk.id} (ptt) pressed`);
         pttActive = true;
         startRecording();
       }
@@ -272,9 +290,24 @@ function setupKeyboardHook(): void {
   try {
     uIOhook.start();
     keyboardHookStarted = true;
-    console.log("Keyboard hook started (uiohook-napi)");
+    keyboardHookError = null;
+    logger.info("Keyboard hook started (uiohook-napi)");
   } catch (err) {
-    console.error("Keyboard hook failed to start:", err);
+    const message = err instanceof Error ? err.message : String(err);
+    keyboardHookError = message;
+    logger.error("Keyboard hook failed to start:", err);
+    // Surface to user — silent failure was the #1 cause of "atalho nao funciona"
+    dialog.showErrorBox(
+      "RADFLOW - Atalho global indisponivel",
+      `Nao foi possivel ativar o atalho global de gravacao.\n\n` +
+      `Detalhes: ${message}\n\n` +
+      `Possiveis causas:\n` +
+      `- Antivirus/EDR bloqueando o componente nativo (uiohook-napi)\n` +
+      `- Falta de permissao (tente executar como Administrador)\n` +
+      `- Instalacao corrompida (reinstale o RADFLOW)\n\n` +
+      `Voce ainda pode usar o botao Gravar na janela.\n` +
+      `Log completo: ${logger.getLogPath()}`
+    );
   }
 }
 
@@ -311,8 +344,19 @@ function rebuildTrayMenu(): void {
     }
   }));
 
+  const hookStatusLabel = keyboardHookStarted
+    ? "Atalho global: ATIVO"
+    : `Atalho global: INATIVO${keyboardHookError ? ` (${keyboardHookError.slice(0, 60)})` : ""}`;
+
   const contextMenu = Menu.buildFromTemplate([
     { label: "Gravar / Parar", click: toggleRecording },
+    { label: "Mostrar janela", click: () => { const w = mainWindowIfAlive(); if (w) { w.show(); w.focus(); } } },
+    { type: "separator" },
+    { label: hookStatusLabel, enabled: false },
+    {
+      label: "Abrir arquivo de log",
+      click: () => { shell.openPath(logger.getLogPath()).catch((e) => logger.error("openPath log:", e)); }
+    },
     { type: "separator" },
     { label: "Atalho de gravacao", submenu: hotkeySubmenu },
     { type: "separator" },
@@ -367,10 +411,16 @@ app.on("second-instance", () => {
 });
 
 app.whenReady().then(async () => {
-  initWin32();
+  logger.info(`RADFLOW v${app.getVersion()} starting; userData=${app.getPath("userData")}`);
+  const win32Ok = initWin32();
+  logger.info(`Win32 init: ${win32Ok ? "ok" : "FAILED (text injection unavailable)"}`);
 
-  apiPort = await startApiServer();
-  console.log(`RADFLOW API on port ${apiPort}`);
+  try {
+    apiPort = await startApiServer();
+    logger.info(`API server on port ${apiPort}`);
+  } catch (err) {
+    logger.error("API server failed to start:", err);
+  }
 
   // IPC handlers
   ipcMain.handle("widget:api-port", () => apiPort);
@@ -392,7 +442,19 @@ app.whenReady().then(async () => {
 
   ipcMain.on("widget:hide", () => hideWidget());
 
-  ipcMain.on("widget:close", () => app.quit());
+  ipcMain.on("widget:close", () => hideWidget());
+
+  // Mode (radiologia / geral)
+  ipcMain.handle("widget:get-mode", () => getMode());
+  ipcMain.handle("widget:set-mode", (_event, mode: RecordingMode) => {
+    saveMode(mode);
+  });
+
+  // Widget opacity
+  ipcMain.handle("widget:get-opacity", () => getWidgetOpacity());
+  ipcMain.handle("widget:set-opacity", (_event, value: number) => {
+    saveWidgetOpacity(value);
+  });
 
   ipcMain.handle("widget:has-api-key", () => true);
 
@@ -448,6 +510,8 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   setupKeyboardHook();
+  // Tray was built before the hook attempted to start; rebuild so the status line is accurate.
+  rebuildTrayMenu();
 
   const bootWin = mainWindowIfAlive();
   if (bootWin) {
