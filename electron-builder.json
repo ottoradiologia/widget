@@ -1,0 +1,41 @@
+{
+  "appId": "com.radflow.leo-widget",
+  "productName": "RADFLOW",
+  "directories": {
+    "output": "release"
+  },
+  "icon": "assets/icon.ico",
+  "win": {
+    "icon": "assets/icon.ico",
+    "target": [
+      {
+        "target": "portable",
+        "arch": ["x64"]
+      },
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ],
+    "signAndEditExecutable": false,
+    "verifyUpdateCodeSignature": false
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true
+  },
+  "files": [
+    "out/**/*",
+    "package.json",
+    "renderer/assets/**/*"
+  ],
+  "extraResources": [
+    ".env"
+  ],
+  "asarUnpack": [
+    "node_modules/uiohook-napi/**/*",
+    "node_modules/koffi/**/*"
+  ],
+  "asar": true,
+  "forceCodeSigning": false
+}

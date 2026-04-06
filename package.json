@@ -1,0 +1,43 @@
+{
+  "name": "radflow",
+  "private": true,
+  "version": "0.1.0",
+  "author": "RADFLOW",
+  "description": "RADFLOW - Push-to-talk STT para radiologia",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "clean": "rimraf out release",
+    "package": "electron-builder --win --dir",
+    "package:installer": "electron-builder --win",
+    "dist": "rimraf out release && electron-vite build && electron-builder --win --dir",
+    "dist:installer": "rimraf out release && electron-vite build && electron-builder --win"
+  },
+  "dependencies": {
+    "@soniox/client": "latest",
+    "@soniox/react": "latest",
+    "cors": "latest",
+    "dotenv": "latest",
+    "express": "latest",
+    "koffi": "latest",
+    "react": "latest",
+    "react-dom": "latest",
+    "uiohook-napi": "^1.5.5"
+  },
+  "devDependencies": {
+    "@types/cors": "latest",
+    "@types/express": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "^4.3.0",
+    "cross-env": "^10.1.0",
+    "electron": "^33.4.11",
+    "electron-builder": "latest",
+    "electron-vite": "^4.0.1",
+    "rimraf": "^6.1.3",
+    "typescript": "latest",
+    "vite": "^6.0.0"
+  }
+}

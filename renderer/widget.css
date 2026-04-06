@@ -1,0 +1,463 @@
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body {
+  background: transparent;
+  overflow: hidden;
+  font-family: 'Segoe UI', -apple-system, sans-serif;
+  color: #e8e8ee;
+  height: 100%;
+  width: 100%;
+}
+
+#root { height: 100%; width: 100%; }
+
+.widget {
+  background: rgba(14, 14, 24, 0.78);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-radius: 14px;
+  border: 1px solid rgba(255,255,255,0.06);
+  overflow: hidden;
+  min-height: 48px;
+}
+
+/* === Top bar === */
+.widget-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  height: 48px;
+  -webkit-app-region: drag;
+}
+
+/* === Status dot: grey → yellow (connecting) → red (recording) === */
+.rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #3a3a4a;
+  flex-shrink: 0;
+  position: relative;
+  transition: background 0.3s;
+}
+
+.rec-dot.connecting {
+  background: #facc15;
+}
+
+.rec-dot.active {
+  background: #34d399;
+}
+
+/* Pulsing ring — recording */
+.rec-pulse {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid rgba(52,211,153,0.3);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.7; }
+  50% { transform: scale(1.25); opacity: 0; }
+}
+
+/* Spinning ring — connecting */
+.rec-spin {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  border-top-color: #facc15;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+/* === Status labels === */
+.status-label {
+  font-size: 12px;
+  font-weight: 500;
+  flex-shrink: 0;
+  -webkit-app-region: no-drag;
+}
+
+.connecting-label {
+  color: #facc15;
+  animation: blink 1s ease-in-out infinite;
+}
+
+.ready-label {
+  color: #4ade80;
+}
+
+@keyframes blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+/* Waveform */
+.wave {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 26px;
+  flex: 1;
+  min-width: 0;
+}
+
+.wave-bar {
+  width: 3px;
+  min-height: 3px;
+  background: linear-gradient(to top, #34d399, #6ee7b7);
+  border-radius: 1.5px;
+  transition: height 0.1s ease-out, opacity 0.2s;
+}
+
+/* === Buttons === */
+.btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  border: none;
+  outline: none;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  flex-shrink: 0;
+  transition: all 0.15s;
+  -webkit-app-region: no-drag;
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Gravar */
+.btn-rec {
+  background: rgba(239,68,68,0.10);
+  color: #f87171;
+}
+.btn-rec:hover:not(:disabled) {
+  background: rgba(239,68,68,0.22);
+}
+
+/* Conectando */
+.btn-connecting {
+  background: rgba(250,204,21,0.1);
+  color: #facc15;
+}
+
+/* Parar */
+.btn-stop {
+  background: rgba(255,255,255,0.08);
+  color: #ccc;
+}
+.btn-stop:hover {
+  background: rgba(255,255,255,0.15);
+}
+
+/* Copiar */
+.btn-copy {
+  background: rgba(255,255,255,0.06);
+  color: #888;
+}
+.btn-copy:hover {
+  background: rgba(255,255,255,0.13);
+  color: #ccc;
+}
+
+/* Fechar */
+.btn-close {
+  background: transparent;
+  color: #666;
+  padding: 0 6px;
+  min-width: 24px;
+  justify-content: center;
+}
+.btn-close:hover {
+  background: rgba(239,68,68,0.2);
+  color: #f87171;
+}
+
+.btn:active:not(:disabled) { transform: scale(0.95); }
+
+/* === Transcript === */
+.transcript {
+  padding: 2px 14px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  max-height: 220px;
+  overflow-y: auto;
+  word-wrap: break-word;
+  white-space: pre-wrap;
+}
+
+.transcript::-webkit-scrollbar { width: 3px; }
+.transcript::-webkit-scrollbar-track { background: transparent; }
+.transcript::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: 2px; }
+
+.t-final { color: #ddd; }
+.t-partial { color: #777; font-style: italic; }
+
+/* === Welcome / Instructions === */
+.welcome {
+  padding: 14px 16px 8px;
+  -webkit-app-region: drag;
+}
+
+.welcome-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e0e0e8;
+  margin-bottom: 10px;
+  letter-spacing: 0.05em;
+}
+
+.welcome-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.welcome-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.step-key {
+  display: inline-block;
+  min-width: 80px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  background: rgba(255,255,255,0.08);
+  color: #ccc;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: center;
+  font-family: inherit;
+  flex-shrink: 0;
+}
+
+.step-desc {
+  font-size: 12px;
+  color: #888;
+}
+
+.welcome-hint {
+  font-size: 10px;
+  color: #555;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  padding-top: 8px;
+}
+
+.welcome-dev {
+  font-size: 9px;
+  color: #444;
+  margin-top: 6px;
+}
+
+/* === Setup screen (API key) === */
+.setup {
+  padding: 16px;
+  -webkit-app-region: drag;
+}
+
+.setup-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #e0e0e8;
+  margin-bottom: 8px;
+  letter-spacing: 0.05em;
+}
+
+.setup-desc {
+  font-size: 12px;
+  color: #888;
+  margin-bottom: 10px;
+  line-height: 1.4;
+}
+
+.setup-input {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(255,255,255,0.05);
+  color: #ddd;
+  font-size: 12px;
+  font-family: monospace;
+  outline: none;
+  margin-bottom: 6px;
+  -webkit-app-region: no-drag;
+}
+
+.setup-input:focus {
+  border-color: rgba(74,222,128,0.4);
+  background: rgba(255,255,255,0.08);
+}
+
+.setup-input::placeholder {
+  color: #555;
+}
+
+.setup-error {
+  font-size: 11px;
+  color: #f87171;
+  margin-bottom: 6px;
+}
+
+.btn-save {
+  background: rgba(74,222,128,0.15);
+  color: #4ade80;
+  width: 100%;
+  justify-content: center;
+  margin-bottom: 8px;
+}
+
+.btn-save:hover:not(:disabled) {
+  background: rgba(74,222,128,0.25);
+}
+
+.setup-hint {
+  font-size: 10px;
+  color: #555;
+  line-height: 1.4;
+}
+
+/* === Logo === */
+.widget-logo {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  flex-shrink: 0;
+  pointer-events: none;
+  opacity: 0.85;
+}
+
+/* === Clear button === */
+.btn-clear {
+  background: rgba(255,255,255,0.04);
+  color: #666;
+}
+.btn-clear:hover {
+  background: rgba(250,204,21,0.12);
+  color: #facc15;
+}
+
+/* === Gear (settings) button === */
+.btn-gear {
+  background: transparent;
+  color: #555;
+  padding: 0 6px;
+  min-width: 24px;
+  justify-content: center;
+}
+.btn-gear:hover {
+  background: rgba(255,255,255,0.08);
+  color: #aaa;
+}
+
+/* === Settings panel === */
+.settings-panel {
+  padding: 10px 14px 12px;
+  border-top: 1px solid rgba(255,255,255,0.05);
+  -webkit-app-region: no-drag;
+}
+
+.settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.settings-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #999;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.settings-loading {
+  font-size: 11px;
+  color: #666;
+}
+
+.btn-close-settings {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: #555;
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  transition: all 0.15s;
+}
+.btn-close-settings:hover {
+  background: rgba(255,255,255,0.08);
+  color: #aaa;
+}
+
+.settings-row {
+  margin-bottom: 8px;
+}
+
+.settings-label {
+  display: block;
+  font-size: 11px;
+  color: #777;
+  margin-bottom: 4px;
+}
+
+.settings-select {
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.05);
+  color: #ccc;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.settings-select:focus {
+  border-color: rgba(52,211,153,0.4);
+}
+
+.settings-select option {
+  background: #1a1a2e;
+  color: #ccc;
+}
+
+.settings-checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #999;
+  cursor: pointer;
+}
+
+.settings-checkbox-label input[type="checkbox"] {
+  accent-color: #34d399;
+  cursor: pointer;
+}
