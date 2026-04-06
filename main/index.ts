@@ -17,6 +17,7 @@ let tray: Tray | null = null;
 let apiPort = 18787;
 let isRecording = false;
 let lastToggleTime = 0;
+let keyboardHookStarted = false;
 
 // Settings
 let alwaysOnTop = true;
@@ -106,6 +107,14 @@ function getActiveHotkey(): HotkeyDef {
   return HOTKEY_OPTIONS.find(h => h.id === activeHotkeyId) ?? HOTKEY_OPTIONS[0];
 }
 
+/** Non-null main window only if it still exists (avoids "Object has been destroyed"). */
+function mainWindowIfAlive(): BrowserWindow | null {
+  if (mainWindow !== null && !mainWindow.isDestroyed()) {
+    return mainWindow;
+  }
+  return null;
+}
+
 // ---- Window ----
 
 function createWindow(): void {
@@ -133,6 +142,10 @@ function createWindow(): void {
 
   mainWindow.setAlwaysOnTop(true, "floating");
 
+  mainWindow.on("closed", () => {
+    mainWindow = null;
+  });
+
   mainWindow.webContents.on("did-finish-load", () => {
     console.log("Renderer loaded");
   });
@@ -149,7 +162,8 @@ function createWindow(): void {
 // ---- Recording control ----
 
 function startRecording(): void {
-  if (isRecording || !mainWindow) return;
+  const win = mainWindowIfAlive();
+  if (isRecording || !win) return;
 
   const now = Date.now();
   if (now - lastToggleTime < TOGGLE_COOLDOWN_MS) return;
@@ -158,22 +172,25 @@ function startRecording(): void {
   saveForegroundWindow();
 
   isRecording = true;
-  mainWindow.setSize(WIN_W, WIN_H_MIN);
-  mainWindow.show();
-  mainWindow.moveTop();
-  mainWindow.focus();
-  const bounds = mainWindow.getBounds();
-  console.log(`Recording started — visible:${mainWindow.isVisible()} bounds:${JSON.stringify(bounds)}`);
-  mainWindow.webContents.send("widget:start-recording");
+  win.setSize(WIN_W, WIN_H_MIN);
+  win.show();
+  win.moveTop();
+  win.focus();
+  const bounds = win.getBounds();
+  console.log(`Recording started — visible:${win.isVisible()} bounds:${JSON.stringify(bounds)}`);
+  win.webContents.send("widget:start-recording");
 }
 
 function stopRecording(): void {
-  if (!isRecording || !mainWindow) return;
+  if (!isRecording) return;
 
   isRecording = false;
   lastToggleTime = Date.now(); // reset cooldown so next start waits
+
+  const win = mainWindowIfAlive();
+  if (!win) return;
   // DON'T hide here — wait for renderer to send final-text, then hide
-  mainWindow.webContents.send("widget:stop-and-paste");
+  win.webContents.send("widget:stop-and-paste");
   console.log("Recording stopped, waiting for text...");
 }
 
@@ -186,8 +203,9 @@ function toggleRecording(): void {
 }
 
 function hideWidget(): void {
-  if (mainWindow?.isVisible()) {
-    mainWindow.hide();
+  const win = mainWindowIfAlive();
+  if (win?.isVisible()) {
+    win.hide();
   }
   isRecording = false;
 }
@@ -197,13 +215,36 @@ function hideWidget(): void {
 const pressedKeys = new Set<number>();
 let pttActive = false; // separate flag to track PTT hold state
 
+/** Match uiohook keycodes; Ctrl/Shift/Alt/Win accept left or right physical key. */
+function keySatisfied(keycode: number, pressed: Set<number>): boolean {
+  switch (keycode) {
+    case UiohookKey.Ctrl:
+      return pressed.has(UiohookKey.Ctrl) || pressed.has(UiohookKey.CtrlRight);
+    case UiohookKey.Shift:
+      return pressed.has(UiohookKey.Shift) || pressed.has(UiohookKey.ShiftRight);
+    case UiohookKey.Alt:
+      return pressed.has(UiohookKey.Alt) || pressed.has(UiohookKey.AltRight);
+    case UiohookKey.Meta:
+      return pressed.has(UiohookKey.Meta) || pressed.has(UiohookKey.MetaRight);
+    default:
+      return pressed.has(keycode);
+  }
+}
+
+function hotkeySatisfied(hk: HotkeyDef): boolean {
+  return hk.keys.every(k => keySatisfied(k, pressedKeys));
+}
+
+function hotkeyAnyKeyReleased(hk: HotkeyDef): boolean {
+  return hk.keys.some(k => !keySatisfied(k, pressedKeys));
+}
+
 function setupKeyboardHook(): void {
   uIOhook.on("keydown", (e) => {
     pressedKeys.add(e.keycode);
 
     const hk = getActiveHotkey();
-    const allPressed = hk.keys.every(k => pressedKeys.has(k));
-    if (!allPressed) return;
+    if (!hotkeySatisfied(hk)) return;
 
     if (hk.mode === "toggle") {
       toggleRecording();
@@ -221,16 +262,20 @@ function setupKeyboardHook(): void {
     const hk = getActiveHotkey();
 
     if (hk.mode === "ptt" && pttActive) {
-      const anyReleased = hk.keys.some(k => !pressedKeys.has(k));
-      if (anyReleased) {
+      if (hotkeyAnyKeyReleased(hk)) {
         pttActive = false;
         stopRecording();
       }
     }
   });
 
-  uIOhook.start();
-  console.log("Keyboard hook started (uiohook-napi)");
+  try {
+    uIOhook.start();
+    keyboardHookStarted = true;
+    console.log("Keyboard hook started (uiohook-napi)");
+  } catch (err) {
+    console.error("Keyboard hook failed to start:", err);
+  }
 }
 
 // ---- Tray ----
@@ -277,7 +322,10 @@ function rebuildTrayMenu(): void {
       checked: alwaysOnTop,
       click: (item) => {
         alwaysOnTop = item.checked;
-        mainWindow?.setAlwaysOnTop(alwaysOnTop, alwaysOnTop ? "screen-saver" : "normal");
+        const win = mainWindowIfAlive();
+        if (win) {
+          win.setAlwaysOnTop(alwaysOnTop, alwaysOnTop ? "screen-saver" : "normal");
+        }
       }
     },
     {
@@ -312,10 +360,10 @@ function createTray(): void {
 // ---- App lifecycle ----
 
 app.on("second-instance", () => {
-  if (mainWindow) {
-    if (!mainWindow.isVisible()) mainWindow.show();
-    mainWindow.focus();
-  }
+  const win = mainWindowIfAlive();
+  if (!win) return;
+  if (!win.isVisible()) win.show();
+  win.focus();
 });
 
 app.whenReady().then(async () => {
@@ -354,10 +402,11 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.on("widget:resize", (_event, height: number) => {
-    if (!mainWindow) return;
+    const win = mainWindowIfAlive();
+    if (!win) return;
     const h = Math.max(WIN_H_MIN, Math.min(WIN_H_MAX, Math.round(height)));
-    const [w] = mainWindow.getSize();
-    mainWindow.setSize(w, h);
+    const [w] = win.getSize();
+    win.setSize(w, h);
   });
 
   // Audio device selection
@@ -400,11 +449,19 @@ app.whenReady().then(async () => {
   createTray();
   setupKeyboardHook();
 
-  console.log(`Window visible: ${mainWindow?.isVisible()}, bounds: ${JSON.stringify(mainWindow?.getBounds())}`);
+  const bootWin = mainWindowIfAlive();
+  if (bootWin) {
+    console.log(`Window visible: ${bootWin.isVisible()}, bounds: ${JSON.stringify(bootWin.getBounds())}`);
+  }
 });
 
 app.on("will-quit", () => {
-  uIOhook.stop();
+  if (!keyboardHookStarted) return;
+  try {
+    uIOhook.stop();
+  } catch (err) {
+    console.error("Keyboard hook stop failed (ignored):", err);
+  }
 });
 
 app.on("window-all-closed", () => {});
