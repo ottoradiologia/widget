@@ -9,7 +9,23 @@ type HotkeyOption = {
   id: string;
   label: string;
   mode: string;
+  warning?: string;
 };
+
+type HotkeyTestState =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | {
+      kind: "done";
+      result: {
+        detected: boolean;
+        hookActive: boolean;
+        hotkeyId: string;
+        latencyMs?: number;
+        foregroundChanged?: boolean;
+        reason?: "timeout" | "cancelled";
+      };
+    };
 
 type SettingsPanelProps = {
   selectedDeviceId: string;
@@ -23,12 +39,61 @@ type SettingsPanelProps = {
   onClose: () => void;
 };
 
+type HotkeyTestResult = Extract<HotkeyTestState, { kind: "done" }>["result"];
+
+function HotkeyTestReport({ result, onOpenLog }: { result: HotkeyTestResult; onOpenLog: () => void }) {
+  // Caso 1: detectado e foco preservado — tudo certo
+  if (result.detected && !result.foregroundChanged) {
+    return (
+      <div className="hotkey-test-report ok">
+        OK — atalho detectado em {result.latencyMs}ms
+      </div>
+    );
+  }
+
+  // Caso 2: detectado, mas Windows roubou o foco
+  if (result.detected && result.foregroundChanged) {
+    return (
+      <div className="hotkey-test-report warn">
+        Atalho detectado, MAS o Windows mudou o foco — provavelmente outra acao
+        do sistema esta consumindo essa combinacao.
+        <div className="hotkey-test-hint-line">Tente F2, F3 ou F4 (sem conflito conhecido).</div>
+      </div>
+    );
+  }
+
+  // Caso 4: hook nao esta ativo
+  if (!result.hookActive) {
+    return (
+      <div className="hotkey-test-report err">
+        uiohook nao esta ativo — antivirus ou permissao bloqueando o componente nativo.
+        <div className="hotkey-test-hint-line">
+          <button className="btn-link" onClick={onOpenLog}>Abrir log</button>
+        </div>
+      </div>
+    );
+  }
+
+  // Caso 3: hook ativo mas timeout
+  return (
+    <div className="hotkey-test-report err">
+      Nada detectado em 8s — outro app deve estar capturando antes do RADFLOW
+      (overlay de jogo, automacao tipo AutoHotKey, leitor de tela).
+      <div className="hotkey-test-hint-line">
+        Feche apps de overlay/automacao e teste de novo.{" "}
+        <button className="btn-link" onClick={onOpenLog}>Abrir log</button>
+      </div>
+    </div>
+  );
+}
+
 export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, onSoundToggle, mode, onModeChange, widgetOpacity, onOpacityChange, onClose }: SettingsPanelProps) {
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [hotkeyOptions, setHotkeyOptions] = useState<HotkeyOption[]>([]);
   const [activeHotkey, setActiveHotkey] = useState("");
   const [autoLaunch, setAutoLaunch] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [hotkeyTest, setHotkeyTest] = useState<HotkeyTestState>({ kind: "idle" });
 
   useEffect(() => {
     async function load() {
@@ -69,7 +134,18 @@ export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, 
   const handleHotkeyChange = useCallback((e: React.ChangeEvent<HTMLSelectElement>) => {
     const id = e.target.value;
     setActiveHotkey(id);
+    setHotkeyTest({ kind: "idle" });
     window.widgetBridge.setHotkey(id);
+  }, []);
+
+  const handleTestHotkey = useCallback(async () => {
+    setHotkeyTest({ kind: "running" });
+    const result = await window.widgetBridge.runHotkeyTest();
+    setHotkeyTest({ kind: "done", result });
+  }, []);
+
+  const handleOpenLog = useCallback(() => {
+    window.widgetBridge.openLog();
   }, []);
 
   const handleAutoLaunch = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
@@ -137,6 +213,29 @@ export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, 
             </option>
           ))}
         </select>
+        {(() => {
+          const sel = hotkeyOptions.find(h => h.id === activeHotkey);
+          return sel?.warning ? (
+            <div className="hotkey-warning">{sel.warning}</div>
+          ) : null;
+        })()}
+        <div className="hotkey-test-row">
+          <button
+            className="btn-test-hotkey"
+            onClick={handleTestHotkey}
+            disabled={hotkeyTest.kind === "running"}
+          >
+            {hotkeyTest.kind === "running" ? "Aguardando..." : "Testar atalho"}
+          </button>
+          {hotkeyTest.kind === "running" && (
+            <span className="hotkey-test-hint">
+              Pressione {hotkeyOptions.find(h => h.id === activeHotkey)?.label ?? "o atalho"} agora
+            </span>
+          )}
+        </div>
+        {hotkeyTest.kind === "done" && (
+          <HotkeyTestReport result={hotkeyTest.result} onOpenLog={handleOpenLog} />
+        )}
       </div>
 
       <div className="settings-row">

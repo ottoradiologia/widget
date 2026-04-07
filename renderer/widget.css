@@ -461,3 +461,81 @@ html, body {
   accent-color: #34d399;
   cursor: pointer;
 }
+
+/* Hotkey test diagnostics */
+.hotkey-warning {
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: #facc15;
+  line-height: 1.35;
+}
+
+.hotkey-test-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.btn-test-hotkey {
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid rgba(255,255,255,0.12);
+  background: rgba(255,255,255,0.05);
+  color: #ccc;
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  outline: none;
+  transition: all 0.15s;
+}
+.btn-test-hotkey:hover:not(:disabled) {
+  background: rgba(255,255,255,0.12);
+}
+.btn-test-hotkey:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.hotkey-test-hint {
+  font-size: 11px;
+  color: #facc15;
+}
+
+.hotkey-test-report {
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 11px;
+  line-height: 1.4;
+}
+.hotkey-test-report.ok {
+  background: rgba(52,211,153,0.10);
+  color: #34d399;
+}
+.hotkey-test-report.warn {
+  background: rgba(250,204,21,0.10);
+  color: #facc15;
+}
+.hotkey-test-report.err {
+  background: rgba(239,68,68,0.10);
+  color: #f87171;
+}
+.hotkey-test-hint-line {
+  margin-top: 4px;
+  color: #aaa;
+}
+
+.btn-link {
+  background: none;
+  border: none;
+  padding: 0;
+  color: #60a5fa;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
+}
+.btn-link:hover {
+  color: #93c5fd;
+}

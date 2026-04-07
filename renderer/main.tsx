@@ -20,8 +20,17 @@ declare global {
       getAutoLaunch: () => Promise<boolean>;
       setAutoLaunch: (enabled: boolean) => Promise<void>;
       getHotkey: () => Promise<string>;
-      getHotkeyOptions: () => Promise<Array<{ id: string; label: string; mode: string }>>;
+      getHotkeyOptions: () => Promise<Array<{ id: string; label: string; mode: string; warning?: string }>>;
       setHotkey: (id: string) => Promise<void>;
+      runHotkeyTest: () => Promise<{
+        detected: boolean;
+        hookActive: boolean;
+        hotkeyId: string;
+        latencyMs?: number;
+        foregroundChanged?: boolean;
+        reason?: "timeout" | "cancelled";
+      }>;
+      openLog: () => Promise<string>;
       getSoundEnabled: () => Promise<boolean>;
       setSoundEnabled: (enabled: boolean) => Promise<void>;
       closeApp: () => void;

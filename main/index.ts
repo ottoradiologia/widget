@@ -3,7 +3,7 @@ import path from "node:path";
 import fs from "node:fs";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 import { startApiServer } from "./api-server";
-import { saveForegroundWindow, injectText, initWin32 } from "./text-injection";
+import { saveForegroundWindow, injectText, initWin32, getForegroundHwndId } from "./text-injection";
 import { saveApiKey, getSelectedAudioDeviceId, saveSelectedAudioDeviceId, getAutoLaunch, saveAutoLaunch, getSoundEnabled, saveSoundEnabled, getHotkeyId, saveHotkeyId, getMode, saveMode, getWidgetOpacity, saveWidgetOpacity, type RecordingMode } from "./config";
 import { logger } from "./logger";
 
@@ -46,6 +46,7 @@ interface HotkeyDef {
   label: string;
   mode: HotkeyMode;
   keys: number[];
+  warning?: string;
 }
 
 const HOTKEY_OPTIONS: HotkeyDef[] = [
@@ -53,19 +54,22 @@ const HOTKEY_OPTIONS: HotkeyDef[] = [
     id: "ctrl+win",
     label: "Ctrl + Win",
     mode: "toggle",
-    keys: [UiohookKey.Ctrl, UiohookKey.Meta]
+    keys: [UiohookKey.Ctrl, UiohookKey.Meta],
+    warning: "Win sozinho abre Iniciar; Ctrl+Win+seta troca area de trabalho"
   },
   {
     id: "ctrl+space",
     label: "Ctrl + Espaco",
     mode: "toggle",
-    keys: [UiohookKey.Ctrl, UiohookKey.Space]
+    keys: [UiohookKey.Ctrl, UiohookKey.Space],
+    warning: "Pode conflitar com troca de IME (chines/japones/coreano)"
   },
   {
     id: "f1",
     label: "F1",
     mode: "toggle",
-    keys: [UiohookKey.F1]
+    keys: [UiohookKey.F1],
+    warning: "Abre Ajuda em muitos apps"
   },
   {
     id: "f2",
@@ -89,7 +93,8 @@ const HOTKEY_OPTIONS: HotkeyDef[] = [
     id: "f5",
     label: "F5",
     mode: "toggle",
-    keys: [UiohookKey.F5]
+    keys: [UiohookKey.F5],
+    warning: "Refresh em navegadores e Word"
   },
   {
     id: "f6",
@@ -101,15 +106,38 @@ const HOTKEY_OPTIONS: HotkeyDef[] = [
     id: "ctrl+shift+space",
     label: "Ctrl+Shift+Espaco (segurar)",
     mode: "ptt",
-    keys: [UiohookKey.Ctrl, UiohookKey.Shift, UiohookKey.Space]
+    keys: [UiohookKey.Ctrl, UiohookKey.Shift, UiohookKey.Space],
+    warning: "Word usa para espaco nao-separavel"
   },
   {
     id: "ctrl+shift+r",
     label: "Ctrl+Shift+R",
     mode: "toggle",
-    keys: [UiohookKey.Ctrl, UiohookKey.Shift, UiohookKey.R]
+    keys: [UiohookKey.Ctrl, UiohookKey.Shift, UiohookKey.R],
+    warning: "Recarrega ignorando cache em navegadores"
   },
 ];
+
+// ---- Hotkey test mode ----
+// Used by Settings UI to verify whether the configured hotkey is actually
+// reaching uiohook (and whether Windows or another app is intercepting it).
+
+type HotkeyTestResult = {
+  detected: boolean;
+  hookActive: boolean;
+  hotkeyId: string;
+  latencyMs?: number;
+  foregroundChanged?: boolean;
+  reason?: "timeout" | "cancelled";
+};
+
+let hotkeyTest: {
+  startedAt: number;
+  foregroundBefore: number | null;
+  hotkeyId: string;
+  resolve: (r: HotkeyTestResult) => void;
+  timeoutId: NodeJS.Timeout;
+} | null = null;
 
 function getActiveHotkey(): HotkeyDef {
   return HOTKEY_OPTIONS.find(h => h.id === activeHotkeyId) ?? HOTKEY_OPTIONS[0];
@@ -261,6 +289,29 @@ function setupKeyboardHook(): void {
 
     const hk = getActiveHotkey();
     if (!hotkeySatisfied(hk)) return;
+
+    // Test mode: capture detection but do NOT trigger recording.
+    if (hotkeyTest) {
+      const t = hotkeyTest;
+      hotkeyTest = null;
+      clearTimeout(t.timeoutId);
+      // Small delay so Windows has time to react (e.g. open Start menu, switch desktop)
+      // before we sample the foreground window.
+      setTimeout(() => {
+        const fgAfter = getForegroundHwndId();
+        const result: HotkeyTestResult = {
+          detected: true,
+          hookActive: true,
+          hotkeyId: t.hotkeyId,
+          latencyMs: Date.now() - t.startedAt,
+          foregroundChanged:
+            fgAfter !== null && t.foregroundBefore !== null && fgAfter !== t.foregroundBefore,
+        };
+        logger.info(`[HotkeyTest] result: ${JSON.stringify(result)}`);
+        t.resolve(result);
+      }, 250);
+      return;
+    }
 
     if (hk.mode === "toggle") {
       logger.info(`Hotkey ${hk.id} (toggle) fired; isRecording=${isRecording}`);
@@ -486,7 +537,7 @@ app.whenReady().then(async () => {
   // Hotkey
   ipcMain.handle("widget:get-hotkey", () => activeHotkeyId);
   ipcMain.handle("widget:get-hotkey-options", () =>
-    HOTKEY_OPTIONS.map(h => ({ id: h.id, label: h.label, mode: h.mode }))
+    HOTKEY_OPTIONS.map(h => ({ id: h.id, label: h.label, mode: h.mode, warning: h.warning }))
   );
   ipcMain.handle("widget:set-hotkey", (_event, id: string) => {
     if (HOTKEY_OPTIONS.some(h => h.id === id)) {
@@ -495,6 +546,58 @@ app.whenReady().then(async () => {
       pttActive = false;
       rebuildTrayMenu();
     }
+  });
+
+  // Hotkey diagnostic test
+  ipcMain.handle("widget:run-hotkey-test", () => {
+    // Cancel any in-flight test
+    if (hotkeyTest) {
+      const prev = hotkeyTest;
+      hotkeyTest = null;
+      clearTimeout(prev.timeoutId);
+      prev.resolve({
+        detected: false,
+        hookActive: keyboardHookStarted,
+        hotkeyId: prev.hotkeyId,
+        reason: "cancelled"
+      });
+    }
+
+    return new Promise<HotkeyTestResult>((resolve) => {
+      const fgBefore = getForegroundHwndId();
+      const hkId = activeHotkeyId;
+      logger.info(`[HotkeyTest] start id=${hkId} fg=${fgBefore} hookActive=${keyboardHookStarted}`);
+
+      const timeoutId = setTimeout(() => {
+        if (hotkeyTest) {
+          const t = hotkeyTest;
+          hotkeyTest = null;
+          const result: HotkeyTestResult = {
+            detected: false,
+            hookActive: keyboardHookStarted,
+            hotkeyId: t.hotkeyId,
+            reason: "timeout"
+          };
+          logger.info(`[HotkeyTest] timeout: ${JSON.stringify(result)}`);
+          t.resolve(result);
+        }
+      }, 8000);
+
+      hotkeyTest = {
+        startedAt: Date.now(),
+        foregroundBefore: fgBefore,
+        hotkeyId: hkId,
+        resolve,
+        timeoutId
+      };
+    });
+  });
+
+  ipcMain.handle("widget:open-log", () => {
+    return shell.openPath(logger.getLogPath()).catch((e) => {
+      logger.error("openPath log:", e);
+      return String(e);
+    });
   });
 
   // Auto-launch

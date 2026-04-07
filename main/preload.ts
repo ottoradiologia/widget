@@ -43,11 +43,24 @@ contextBridge.exposeInMainWorld("widgetBridge", {
   getHotkey: (): Promise<string> => {
     return ipcRenderer.invoke("widget:get-hotkey");
   },
-  getHotkeyOptions: (): Promise<Array<{ id: string; label: string; mode: string }>> => {
+  getHotkeyOptions: (): Promise<Array<{ id: string; label: string; mode: string; warning?: string }>> => {
     return ipcRenderer.invoke("widget:get-hotkey-options");
   },
   setHotkey: (id: string): Promise<void> => {
     return ipcRenderer.invoke("widget:set-hotkey", id) as Promise<void>;
+  },
+  runHotkeyTest: (): Promise<{
+    detected: boolean;
+    hookActive: boolean;
+    hotkeyId: string;
+    latencyMs?: number;
+    foregroundChanged?: boolean;
+    reason?: "timeout" | "cancelled";
+  }> => {
+    return ipcRenderer.invoke("widget:run-hotkey-test");
+  },
+  openLog: (): Promise<string> => {
+    return ipcRenderer.invoke("widget:open-log");
   },
   getSoundEnabled: (): Promise<boolean> => {
     return ipcRenderer.invoke("widget:get-sound-enabled");

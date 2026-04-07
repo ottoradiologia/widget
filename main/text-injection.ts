@@ -47,6 +47,15 @@ export function saveForegroundWindow(): void {
   }
 }
 
+export function getForegroundHwndId(): number | null {
+  if (!user32) return null;
+  try {
+    return user32.GetForegroundWindow();
+  } catch {
+    return null;
+  }
+}
+
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
