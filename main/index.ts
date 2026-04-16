@@ -3,8 +3,8 @@ import path from "node:path";
 import fs from "node:fs";
 import { uIOhook, UiohookKey } from "uiohook-napi";
 import { startApiServer } from "./api-server";
-import { saveForegroundWindow, injectText, initWin32, getForegroundHwndId } from "./text-injection";
-import { saveApiKey, getSelectedAudioDeviceId, saveSelectedAudioDeviceId, getAutoLaunch, saveAutoLaunch, getSoundEnabled, saveSoundEnabled, getHotkeyId, saveHotkeyId, getMode, saveMode, getWidgetOpacity, saveWidgetOpacity, type RecordingMode } from "./config";
+import { saveForegroundWindow, injectText, injectIncremental, initWin32, getForegroundHwndId } from "./text-injection";
+import { saveApiKey, getSelectedAudioDeviceId, saveSelectedAudioDeviceId, getAutoLaunch, saveAutoLaunch, getSoundEnabled, saveSoundEnabled, getHotkeyId, saveHotkeyId, getMode, saveMode, getWidgetOpacity, saveWidgetOpacity, getLiveTypingEnabled, saveLiveTypingEnabled, type RecordingMode } from "./config";
 import { logger } from "./logger";
 
 // Catch unhandled errors so they end up in the log file
@@ -211,7 +211,10 @@ function startRecording(): void {
   win.setSize(WIN_W, WIN_H_MIN);
   win.show();
   win.moveTop();
-  win.focus();
+  // In live-typing mode we must keep focus on the target window so that
+  // SendInput(Ctrl+V) lands there, not on the widget.
+  const liveOn = getLiveTypingEnabled() && getMode() === "geral";
+  if (!liveOn) win.focus();
   const bounds = win.getBounds();
   console.log(`Recording started — visible:${win.isVisible()} bounds:${JSON.stringify(bounds)}`);
   win.webContents.send("widget:start-recording");
@@ -505,6 +508,16 @@ app.whenReady().then(async () => {
   ipcMain.handle("widget:get-opacity", () => getWidgetOpacity());
   ipcMain.handle("widget:set-opacity", (_event, value: number) => {
     saveWidgetOpacity(value);
+  });
+
+  // Live typing (progressive inject into focused window)
+  ipcMain.handle("widget:get-live-typing", () => getLiveTypingEnabled());
+  ipcMain.handle("widget:set-live-typing", (_event, enabled: boolean) => {
+    saveLiveTypingEnabled(enabled);
+  });
+
+  ipcMain.on("widget:inject-incremental", async (_event, text: string) => {
+    if (text) await injectIncremental(text);
   });
 
   ipcMain.handle("widget:has-api-key", () => true);

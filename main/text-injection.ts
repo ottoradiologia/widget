@@ -103,6 +103,36 @@ function simulateCtrlV(): boolean {
   }
 }
 
+const incQueue: string[] = [];
+let incPumping = false;
+
+async function pasteChunk(text: string): Promise<void> {
+  if (!user32 || savedHwnd === 0) return;
+  clipboard.writeText(text);
+  try {
+    user32.SetForegroundWindow(savedHwnd);
+    await sleep(30);
+    simulateCtrlV();
+  } catch (err) {
+    console.warn("pasteChunk error:", err);
+  }
+}
+
+export async function injectIncremental(text: string): Promise<void> {
+  if (!text) return;
+  incQueue.push(text);
+  if (incPumping) return;
+  incPumping = true;
+  try {
+    while (incQueue.length) {
+      const chunk = incQueue.shift()!;
+      await pasteChunk(chunk);
+    }
+  } finally {
+    incPumping = false;
+  }
+}
+
 export async function injectText(text: string): Promise<void> {
   // Single newline for paragraphs (Word adds extra spacing for \n\n)
   // Add trailing space so next typed text doesn't glue

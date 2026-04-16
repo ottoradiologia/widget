@@ -21,12 +21,17 @@ export function WidgetApp() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [mode, setMode] = useState<"radiologia" | "geral">("radiologia");
   const [widgetOpacity, setWidgetOpacity] = useState(0.78);
+  const [liveTypingEnabled, setLiveTypingEnabled] = useState(false);
   const snapshotRef = useRef<RadiologyTranscriptSnapshot | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const recordingRef = useRef<ReturnType<typeof useRadiologyRecording> | null>(null);
   const baselineTextRef = useRef("");
   const soundEnabledRef = useRef(true);
   const modeRef = useRef<"radiologia" | "geral">("radiologia");
+  const liveTypingEnabledRef = useRef(false);
+  // Last finalTextRaw already streamed into the focused window.
+  // Reset to the baseline on every start() so only new finals are typed.
+  const lastInjectedRef = useRef("");
 
   // Play beep sound (high pitch = start, low pitch = stop)
   const playBeep = useCallback((type: "start" | "stop") => {
@@ -55,6 +60,10 @@ export function WidgetApp() {
     });
     window.widgetBridge.getWidgetOpacity().then((v) => {
       setWidgetOpacity(v);
+    });
+    window.widgetBridge.getLiveTyping().then((v) => {
+      setLiveTypingEnabled(v);
+      liveTypingEnabledRef.current = v;
     });
   }, []);
 
@@ -115,6 +124,21 @@ export function WidgetApp() {
     }
   }, [finalText, partialText, isRecording, isConnecting, needsSetup, showSettings]);
 
+  // Live typing: when a new final chunk arrives, inject the delta into the
+  // previously-focused window. Only active in "geral" mode (which already
+  // returns punctuated text) while recording.
+  const liveTypingActive = liveTypingEnabled && mode === "geral" && isRecording;
+  const finalRaw = snapshot?.finalTextRaw ?? "";
+  useEffect(() => {
+    if (!liveTypingActive) return;
+    const last = lastInjectedRef.current;
+    if (!finalRaw.startsWith(last)) return;  // unexpected reset; skip this tick
+    const delta = finalRaw.slice(last.length);
+    if (!delta) return;
+    lastInjectedRef.current = finalRaw;
+    window.widgetBridge.injectIncremental(delta);
+  }, [finalRaw, liveTypingActive]);
+
   // Manual toggle
   const handleToggleRec = useCallback(() => {
     setCopied(false);
@@ -127,6 +151,7 @@ export function WidgetApp() {
       rec.stop();
     } else {
       baselineTextRef.current = snapshotRef.current?.finalTextRaw ?? "";
+      lastInjectedRef.current = baselineTextRef.current;
       setSnapshot(null);
       setStartRequested(true);
       playBeep("start");
@@ -166,6 +191,13 @@ export function WidgetApp() {
   const handleOpacityChange = useCallback((value: number) => {
     setWidgetOpacity(value);
     window.widgetBridge.setWidgetOpacity(value);
+  }, []);
+
+  // Live typing toggle from settings
+  const handleLiveTypingToggle = useCallback((enabled: boolean) => {
+    setLiveTypingEnabled(enabled);
+    liveTypingEnabledRef.current = enabled;
+    window.widgetBridge.setLiveTyping(enabled);
   }, []);
 
   // Mode change from settings
@@ -218,6 +250,7 @@ export function WidgetApp() {
       if (needsSetupRef.current) return;
       setCopied(false);
       baselineTextRef.current = snapshotRef.current?.finalTextRaw ?? "";
+      lastInjectedRef.current = baselineTextRef.current;
       setSnapshot(null);
       setStartRequested(true);
       playBeep("start");
@@ -228,28 +261,21 @@ export function WidgetApp() {
       setStartRequested(false);
       playBeep("stop");
       const rec = recordingRef.current;
-      if (rec && (rec.state === "recording" || rec.state === "paused")) {
-        rec.stop();
-        // Wait for Soniox to finalize pending audio
-        const waitForFinal = () => {
-          const snap = snapshotRef.current;
-          if (!snap?.partialTextRaw || snap.partialTextRaw.trim() === "") {
-            // Get only NEW text by removing baseline
-            const fullRaw = snap?.finalTextRaw ?? "";
-            const baseline = baselineTextRef.current;
-            const newRaw = fullRaw.startsWith(baseline)
-              ? fullRaw.slice(baseline.length).trim()
-              : fullRaw;
-            // Normalize only the new portion (skip in modo geral)
-            const newMedical = modeRef.current === "geral" ? newRaw : finalizeMedicalDictationPtBr(newRaw);
-            bridge.sendFinalText(newMedical);
-          } else {
-            setTimeout(waitForFinal, 100);
-          }
-        };
-        setTimeout(waitForFinal, 200);
-      } else {
-        const snap = snapshotRef.current;
+
+      const finishLive = (snap: RadiologyTranscriptSnapshot | null) => {
+        // In live-typing mode everything before the last tick was already
+        // typed; flush only the trailing delta and hide the widget.
+        const fullRaw = snap?.finalTextRaw ?? "";
+        const last = lastInjectedRef.current;
+        const delta = fullRaw.startsWith(last) ? fullRaw.slice(last.length) : fullRaw;
+        if (delta) {
+          lastInjectedRef.current = fullRaw;
+          bridge.injectIncremental(delta);
+        }
+        bridge.hideWidget();
+      };
+
+      const finishBatch = (snap: RadiologyTranscriptSnapshot | null) => {
         const fullRaw = snap?.finalTextRaw ?? "";
         const baseline = baselineTextRef.current;
         const newRaw = fullRaw.startsWith(baseline)
@@ -257,6 +283,27 @@ export function WidgetApp() {
           : fullRaw;
         const newMedical = modeRef.current === "geral" ? newRaw : finalizeMedicalDictationPtBr(newRaw);
         bridge.sendFinalText(newMedical);
+      };
+
+      const liveActive = liveTypingEnabledRef.current && modeRef.current === "geral";
+
+      if (rec && (rec.state === "recording" || rec.state === "paused")) {
+        rec.stop();
+        // Wait for Soniox to finalize pending audio
+        const waitForFinal = () => {
+          const snap = snapshotRef.current;
+          if (!snap?.partialTextRaw || snap.partialTextRaw.trim() === "") {
+            if (liveActive) finishLive(snap);
+            else finishBatch(snap);
+          } else {
+            setTimeout(waitForFinal, 100);
+          }
+        };
+        setTimeout(waitForFinal, 200);
+      } else {
+        const snap = snapshotRef.current;
+        if (liveActive) finishLive(snap);
+        else finishBatch(snap);
       }
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -451,6 +498,8 @@ export function WidgetApp() {
           onModeChange={handleModeChange}
           widgetOpacity={widgetOpacity}
           onOpacityChange={handleOpacityChange}
+          liveTypingEnabled={liveTypingEnabled}
+          onLiveTypingToggle={handleLiveTypingToggle}
           onClose={() => setShowSettings(false)}
         />
       )}

@@ -38,6 +38,9 @@ declare global {
       setMode: (mode: "radiologia" | "geral") => Promise<void>;
       getWidgetOpacity: () => Promise<number>;
       setWidgetOpacity: (value: number) => Promise<void>;
+      getLiveTyping: () => Promise<boolean>;
+      setLiveTyping: (enabled: boolean) => Promise<void>;
+      injectIncremental: (text: string) => void;
     };
   }
 }

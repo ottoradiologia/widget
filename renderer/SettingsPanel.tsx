@@ -36,6 +36,8 @@ type SettingsPanelProps = {
   onModeChange: (mode: "radiologia" | "geral") => void;
   widgetOpacity: number;
   onOpacityChange: (value: number) => void;
+  liveTypingEnabled: boolean;
+  onLiveTypingToggle: (enabled: boolean) => void;
   onClose: () => void;
 };
 
@@ -87,7 +89,7 @@ function HotkeyTestReport({ result, onOpenLog }: { result: HotkeyTestResult; onO
   );
 }
 
-export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, onSoundToggle, mode, onModeChange, widgetOpacity, onOpacityChange, onClose }: SettingsPanelProps) {
+export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, onSoundToggle, mode, onModeChange, widgetOpacity, onOpacityChange, liveTypingEnabled, onLiveTypingToggle, onClose }: SettingsPanelProps) {
   const [devices, setDevices] = useState<AudioDevice[]>([]);
   const [hotkeyOptions, setHotkeyOptions] = useState<HotkeyOption[]>([]);
   const [activeHotkey, setActiveHotkey] = useState("");
@@ -263,6 +265,19 @@ export function SettingsPanel({ selectedDeviceId, onDeviceChange, soundEnabled, 
           Som ao iniciar/parar gravacao
         </label>
       </div>
+
+      {mode === "geral" && (
+        <div className="settings-row">
+          <label className="settings-checkbox-label">
+            <input
+              type="checkbox"
+              checked={liveTypingEnabled}
+              onChange={(e) => onLiveTypingToggle(e.target.checked)}
+            />
+            Digitar ao vivo na janela ativa
+          </label>
+        </div>
+      )}
 
       <div className="settings-row">
         <label className="settings-checkbox-label">

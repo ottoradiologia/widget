@@ -12,6 +12,7 @@ interface Config {
   hotkeyId: string;
   mode: RecordingMode;
   widgetOpacity: number;
+  liveTypingEnabled: boolean;
 }
 
 const DEFAULTS: Config = {
@@ -21,7 +22,8 @@ const DEFAULTS: Config = {
   soundEnabled: true,
   hotkeyId: "ctrl+win",
   mode: "radiologia",
-  widgetOpacity: 0.78
+  widgetOpacity: 0.78,
+  liveTypingEnabled: false
 };
 
 function getConfigPath(): string {
@@ -108,4 +110,12 @@ export function getWidgetOpacity(): number {
 export function saveWidgetOpacity(value: number): void {
   const clamped = Math.max(0.3, Math.min(1, Number(value) || 0.78));
   writeConfig({ widgetOpacity: clamped });
+}
+
+export function getLiveTypingEnabled(): boolean {
+  return readConfig().liveTypingEnabled === true;
+}
+
+export function saveLiveTypingEnabled(enabled: boolean): void {
+  writeConfig({ liveTypingEnabled: !!enabled });
 }

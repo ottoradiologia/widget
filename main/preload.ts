@@ -82,5 +82,14 @@ contextBridge.exposeInMainWorld("widgetBridge", {
   },
   setWidgetOpacity: (value: number): Promise<void> => {
     return ipcRenderer.invoke("widget:set-opacity", value) as Promise<void>;
+  },
+  getLiveTyping: (): Promise<boolean> => {
+    return ipcRenderer.invoke("widget:get-live-typing");
+  },
+  setLiveTyping: (enabled: boolean): Promise<void> => {
+    return ipcRenderer.invoke("widget:set-live-typing", enabled) as Promise<void>;
+  },
+  injectIncremental: (text: string) => {
+    ipcRenderer.send("widget:inject-incremental", text);
   }
 });
